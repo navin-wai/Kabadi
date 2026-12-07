@@ -1,14 +1,13 @@
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-app = FastAPI(
-    title="JARVIS API",
-    description="Backend API for my personal AI assistant",
-    version="1.0.0"
-)
+from core.brain import ask_jarvis
 
-# Allow your React frontend to communicate with FastAPI
+app = FastAPI(title="JARVIS API")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -17,14 +16,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+class ChatRequest(BaseModel):
+    message: str
+
+class ChatResponse(BaseModel):
+    reply: str
+
 @app.get("/")
 def home():
-    return {
-        "message": "JARVIS backend is online!"
-    }
+    return {"message": "JARVIS backend is online!"}
 
 @app.get("/health")
 def health():
-    return {
-        "status": "healthy"
-    }
+    return {"status": "healthy"}
+
+@app.post("/api/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest):
+    if not request.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+
+    try:
+        reply = await run_in_threadpool(
+            ask_jarvis, request.message
+        )
+        return ChatResponse(reply=reply)
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="JARVIS could not reach the AI service."
+        )
